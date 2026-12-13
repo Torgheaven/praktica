@@ -253,6 +253,147 @@ try {
             }
 
             json_response(['success' => true]);
+        case 'get_notifications':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            
+            $stmt = db()->prepare("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 10");
+            $stmt->execute([$me['id']]);
+            $notifs = $stmt->fetchAll();
+            
+            $stmt = db()->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0");
+            $stmt->execute([$me['id']]);
+            $unread = $stmt->fetchColumn();
+            
+            json_response(['success' => true, 'notifications' => $notifs, 'unread_count' => $unread]);
+
+        case 'read_notifications':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            $stmt = db()->prepare("UPDATE notifications SET is_read = 1 WHERE user_id = ?");
+            $stmt->execute([$me['id']]);
+            json_response(['success' => true]);
+
+        case 'update_profile':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            
+            $phone = trim($input['phone'] ?? '');
+            $email = trim($input['email'] ?? '');
+            
+            $errors = [];
+            if ($e = validate_phone($phone)) $errors['phone'] = $e;
+            if ($e = validate_email($email)) $errors['email'] = $e;
+            if ($errors) json_response(['success' => false, 'errors' => $errors], 422);
+            
+            $stmt = db()->prepare("UPDATE users SET phone = ?, email = ? WHERE id = ?");
+            $stmt->execute([$phone, $email, $me['id']]);
+            json_response(['success' => true]);
+
+        case 'change_password':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            
+            $old = $input['old_password'] ?? '';
+            $new = $input['new_password'] ?? '';
+            
+            $stmt = db()->prepare("SELECT password_hash FROM users WHERE id = ?");
+            $stmt->execute([$me['id']]);
+            $hash = $stmt->fetchColumn();
+            
+            $errors = [];
+            if (!password_verify($old, $hash)) $errors['old_password'] = 'Неверный текущий пароль';
+            if ($e = validate_password($new)) $errors['new_password'] = $e;
+            if ($errors) json_response(['success' => false, 'errors' => $errors], 422);
+            
+            $newHash = password_hash($new, PASSWORD_DEFAULT);
+            $stmt = db()->prepare("UPDATE users SET password_hash = ? WHERE id = ?");
+            $stmt->execute([$newHash, $me['id']]);
+            json_response(['success' => true]);
+
+        case 'cancel_booking':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            $bid = (int)($input['booking_id'] ?? 0);
+            
+            $stmt = db()->prepare("SELECT start_datetime FROM bookings WHERE id = ? AND user_id = ? AND status IN ('new', 'scheduled')");
+            $stmt->execute([$bid, $me['id']]);
+            $b = $stmt->fetch();
+            
+            if (!$b) json_response(['success' => false, 'message' => 'Заявка не найдена или уже отменена'], 404);
+            if ((strtotime($b['start_datetime']) - time()) < 24 * 3600) {
+                json_response(['success' => false, 'message' => 'Отмена возможна не позднее чем за 24 часа'], 403);
+            }
+            
+            $stmt = db()->prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?");
+            $stmt->execute([$bid]);
+
+            $stmt = db()->prepare("DELETE FROM schedules WHERE booking_id = ?");
+            $stmt->execute([$bid]);
+            
+            json_response(['success' => true]);
+
+        case 'reschedule_booking':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            
+            $bid = (int)($input['booking_id'] ?? 0);
+            $date = $input['new_date'] ?? '';
+            $time = $input['new_time'] ?? '';
+            $duration = (int)($input['new_duration'] ?? 1);
+            
+            $stmt = db()->prepare("SELECT hall_id, start_datetime FROM bookings WHERE id = ? AND user_id = ? AND status IN ('new', 'scheduled')");
+            $stmt->execute([$bid, $me['id']]);
+            $b = $stmt->fetch();
+            
+            if (!$b) json_response(['success' => false, 'message' => 'Заявка не найдена'], 404);
+            if ((strtotime($b['start_datetime']) - time()) < 24 * 3600) {
+                json_response(['success' => false, 'message' => 'Перенос возможен не позднее чем за 24 часа'], 403);
+            }
+            
+            $startDt = $date . ' ' . $time . ':00';
+            $endDt = date('Y-m-d H:i:s', strtotime($startDt . ' + ' . $duration . ' hours'));
+            
+            $bookingModel = new Booking();
+            if (!$bookingModel->isAvailable($b['hall_id'], $startDt, $endDt, $bid)) {
+                json_response(['success' => false, 'message' => 'Это время уже занято'], 409);
+            }
+
+            db()->beginTransaction();
+            try {
+                $stmt = db()->prepare("UPDATE bookings SET start_datetime = ?, end_datetime = ?, duration_hours = ? WHERE id = ?");
+                $stmt->execute([$startDt, $endDt, $duration, $bid]);
+                
+                $stmt = db()->prepare("UPDATE schedules SET start_time = ?, end_time = ? WHERE booking_id = ?");
+                $stmt->execute([$startDt, $endDt, $bid]);
+                
+                db()->commit();
+                json_response(['success' => true]);
+            } catch (Exception $e) {
+                db()->rollBack();
+                json_response(['success' => false, 'message' => 'Ошибка БД'], 500);
+            }
+
+        case 'update_review':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            
+            $bid = (int)($input['booking_id'] ?? 0);
+            $rating = (int)($input['rating'] ?? 5);
+            $comment = trim($input['comment'] ?? '');
+            
+            $stmt = db()->prepare("UPDATE reviews r JOIN bookings b ON b.id = r.booking_id SET r.rating = ?, r.comment = ?, r.is_approved = 0 WHERE r.booking_id = ? AND b.user_id = ?");
+            $stmt->execute([$rating, $comment, $bid, $me['id']]);
+            json_response(['success' => true]);
+
+        case 'delete_review':
+            $me = current_user();
+            if (!$me) json_response(['success' => false], 401);
+            
+            $bid = (int)($input['booking_id'] ?? 0);
+            $stmt = db()->prepare("DELETE r FROM reviews r JOIN bookings b ON b.id = r.booking_id WHERE r.booking_id = ? AND b.user_id = ?");
+            $stmt->execute([$bid, $me['id']]);
+            json_response(['success' => true]);
 
         default:
             json_response(['success' => false, 'message' => 'Unknown action'], 404);
