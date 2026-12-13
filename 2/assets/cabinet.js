@@ -1,6 +1,4 @@
 const API = 'api.php';
-
-// === 1. УВЕДОМЛЕНИЯ ===
 async function loadNotifications() {
     try {
         const res = await fetch(`${API}?action=get_notifications`);
@@ -26,13 +24,11 @@ async function loadNotifications() {
                     <div>${n.message}</div>
                 </div>
             `).join('');
-            // Помечаем как прочитанные
             fetch(`${API}?action=read_notifications`, { method: 'POST' });
         }
     } catch(e) { console.error(e); }
 }
 
-// === 2. ПРОФИЛЬ ===
 const profileForm = document.getElementById('profileForm');
 if (profileForm) {
     profileForm.addEventListener('submit', async (e) => {
@@ -56,7 +52,6 @@ if (profileForm) {
     });
 }
 
-// === 3. СМЕНА ПАРОЛЯ ===
 const passwordForm = document.getElementById('passwordForm');
 if (passwordForm) {
     passwordForm.addEventListener('submit', async (e) => {
@@ -81,7 +76,6 @@ if (passwordForm) {
     });
 }
 
-// === 4. ОТМЕНА И ПЕРЕНОС ЗАЯВКИ ===
 document.querySelectorAll('.cancel-booking-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
         if (!confirm('Вы уверены, что хотите отменить заявку?')) return;
@@ -125,17 +119,15 @@ if (editBookingModalEl) {
     });
 }
 
-// === 5. ОТЗЫВЫ (Редактирование/Удаление) ===
-const editReviewModalEl = document.getElementById('editReviewModal');
-if (editReviewModalEl) {
-    const reviewModal = new bootstrap.Modal(editReviewModalEl);
-    const reviewForm = document.getElementById('editReviewForm');
-    
-    document.querySelectorAll('.edit-review-btn').forEach(btn => {
+const reviewModalEl = document.getElementById('reviewModal');
+if (reviewModalEl) {
+    const reviewModal = new bootstrap.Modal(reviewModalEl);
+    const reviewForm = document.getElementById('reviewForm');
+
+    document.querySelectorAll('.review-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            reviewForm.querySelector('[name="booking_id"]').value = btn.dataset.bid;
-            reviewForm.querySelector('[name="rating"]').value = btn.dataset.rating;
-            reviewForm.querySelector('[name="comment"]').value = btn.dataset.comment;
+            reviewForm.reset();
+            reviewForm.querySelector('[name="booking_id"]').value = btn.dataset.id;
             reviewModal.show();
         });
     });
@@ -143,6 +135,33 @@ if (editReviewModalEl) {
     reviewForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(reviewForm);
+        const res = await fetch(`${API}?action=add_review`, { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.success) {
+            alert('Спасибо за отзыв! Он появится на главной странице после проверки администратором.');
+            location.reload();
+        } else {
+            alert(data.message || 'Ошибка');
+        }
+    });
+}
+const editReviewModalEl = document.getElementById('editReviewModal');
+if (editReviewModalEl) {
+    const editReviewModal = new bootstrap.Modal(editReviewModalEl);
+    const editReviewForm = document.getElementById('editReviewForm');
+    
+    document.querySelectorAll('.edit-review-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            editReviewForm.querySelector('[name="booking_id"]').value = btn.dataset.bid;
+            editReviewForm.querySelector('[name="rating"]').value = btn.dataset.rating;
+            editReviewForm.querySelector('[name="comment"]').value = btn.dataset.comment;
+            editReviewModal.show();
+        });
+    });
+
+    editReviewForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(editReviewForm);
         const res = await fetch(`${API}?action=update_review`, { method: 'POST', body: fd });
         const data = await res.json();
         if (data.success) location.reload();
@@ -162,7 +181,6 @@ document.querySelectorAll('.delete-review-btn').forEach(btn => {
     });
 });
 
-// Инициализация
 document.addEventListener('DOMContentLoaded', () => {
     loadNotifications();
 });

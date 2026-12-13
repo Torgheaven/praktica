@@ -5,8 +5,6 @@ $me = require_login();
 $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
 $stmt->execute([$me['id']]);
 $user = $stmt->fetch();
-
-
 $stmt = db()->prepare(
   'SELECT b.*, h.name AS hall_name, r.id as review_id, r.rating, r.comment, r.is_approved
    FROM bookings b
@@ -66,7 +64,6 @@ $statusLabels = [
   </ul>
 
   <div class="tab-content" id="cabinetTabsContent">
-    
     <div class="tab-pane fade show active" id="bookings" role="tabpanel">
       <div class="row g-3">
         <?php if (!$bookings): ?>
@@ -84,7 +81,7 @@ $statusLabels = [
                 <p class="mb-1"><i class="bi bi-calendar-event"></i> <?= e(date('d.m.Y H:i', strtotime($b['start_datetime']))) ?> (<?= $b['duration_hours'] ?> ч.)</p>
                 <p class="mb-1"><i class="bi bi-cash-coin"></i> Итого: <?= number_format((float)$b['total_price'], 0, '.', ' ') ?> ₽</p>
                 
-                <div class="mt-3 d-flex gap-2">
+                <div class="mt-3 d-flex gap-2 flex-wrap">
                   <?php if ($b['status'] === 'new' || $b['status'] === 'scheduled'): ?>
                     <?php 
                       $hoursLeft = (strtotime($b['start_datetime']) - time()) / 3600;
@@ -98,6 +95,16 @@ $statusLabels = [
                       </button>
                     <?php else: ?>
                       <span class="text-muted small">Отмена/перенос недоступны (менее 24 ч)</span>
+                    <?php endif; ?>
+                  <?php endif; ?>
+
+                  <?php if ($b['status'] === 'completed'): ?>
+                    <?php if ($b['review_id']): ?>
+                      <span class="text-success small"><i class="bi bi-check-circle"></i> Отзыв оставлен</span>
+                    <?php else: ?>
+                      <button class="btn btn-sm btn-warning review-btn" data-id="<?= (int)$b['id'] ?>">
+                        <i class="bi bi-star"></i> Оставить отзыв
+                      </button>
                     <?php endif; ?>
                   <?php endif; ?>
                 </div>
@@ -198,6 +205,40 @@ $statusLabels = [
       <div class="modal-body" id="notifList">
         <div class="text-center text-secondary py-3"><div class="spinner-border spinner-border-sm"></div> Загрузка...</div>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="reviewModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form id="reviewForm">
+        <div class="modal-header">
+          <h5 class="modal-title">Отзыв о съёмке</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" name="booking_id">
+          <div class="mb-3">
+            <label class="form-label">Оценка</label>
+            <select name="rating" class="form-select">
+              <option value="5">5 — отлично</option>
+              <option value="4">4 — хорошо</option>
+              <option value="3">3 — нормально</option>
+              <option value="2">2 — плохо</option>
+              <option value="1">1 — ужасно</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Комментарий</label>
+            <textarea name="comment" class="form-control" rows="3" required></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Отмена</button>
+          <button type="submit" class="btn btn-warning">Отправить</button>
+        </div>
+      </form>
     </div>
   </div>
 </div>

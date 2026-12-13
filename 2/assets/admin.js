@@ -202,3 +202,143 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 });
+async function loadHallsAdmin() {
+    const tbody = document.getElementById('hallsTableBody');
+    if (!tbody) return;
+    const res = await fetch(`${API}?action=admin_halls`);
+    const data = await res.json();
+    if (!data.success) return;
+
+    tbody.innerHTML = data.halls.map(h => `
+        <tr>
+            <td>${h.id}</td>
+            <td>${h.name}</td>
+            <td>${h.price_per_hour} ₽</td>
+            <td>
+                <button class="btn btn-sm btn-outline-primary" onclick='editHall(${JSON.stringify(h)})'>Ред.</button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function clearHallForm() {
+    document.getElementById('hallForm').reset();
+    document.getElementById('hallForm').querySelector('[name="id"]').value = '';
+}
+function editHall(h) {
+    const form = document.getElementById('hallForm');
+    form.querySelector('[name="id"]').value = h.id;
+    form.querySelector('[name="name"]').value = h.name;
+    form.querySelector('[name="price"]').value = h.price_per_hour;
+    form.querySelector('[name="description"]').value = h.description || '';
+    new bootstrap.Modal(document.getElementById('hallFormModal')).show();
+}
+document.getElementById('hallForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const res = await fetch(`${API}?action=save_hall`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.success) { location.reload(); } else alert(data.message);
+});
+
+async function loadServicesAdmin() {
+    const tbody = document.getElementById('servicesTableBody');
+    if (!tbody) return;
+    const res = await fetch(`${API}?action=admin_services`);
+    const data = await res.json();
+    if (!data.success) return;
+
+    tbody.innerHTML = data.services.map(s => `
+        <tr>
+            <td>${s.id}</td>
+            <td>${s.name}</td>
+            <td>${s.price} ₽</td>
+            <td>${s.is_active == 1 ? 'Активна' : 'Скрыта'}</td>
+            <td><button class="btn btn-sm btn-outline-primary" onclick='editService(${JSON.stringify(s)})'>Ред.</button></td>
+        </tr>
+    `).join('');
+}
+function clearServiceForm() {
+    document.getElementById('serviceForm').reset();
+    document.getElementById('serviceForm').querySelector('[name="id"]').value = '';
+}
+function editService(s) {
+    const form = document.getElementById('serviceForm');
+    form.querySelector('[name="id"]').value = s.id;
+    form.querySelector('[name="name"]').value = s.name;
+    form.querySelector('[name="price"]').value = s.price;
+    new bootstrap.Modal(document.getElementById('serviceFormModal')).show();
+}
+document.getElementById('serviceForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const res = await fetch(`${API}?action=save_service`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.success) { location.reload(); } else alert(data.message);
+});
+
+async function loadPromoAdmin() {
+    const tbody = document.getElementById('promoTableBody');
+    if (!tbody) return;
+    const res = await fetch(`${API}?action=admin_promocodes`);
+    const data = await res.json();
+    if (!data.success) return;
+
+    tbody.innerHTML = data.promocodes.map(p => `
+        <tr>
+            <td>${p.code}</td>
+            <td>${p.discount_value} ${p.discount_type === 'percent' ? '%' : '₽'}</td>
+            <td>${p.valid_until}</td>
+            <td>${p.times_used} / ${p.usage_limit || '∞'}</td>
+        </tr>
+    `).join('');
+}
+function clearPromoForm() { document.getElementById('promoForm').reset(); }
+document.getElementById('promoForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const res = await fetch(`${API}?action=save_promocode`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.success) { location.reload(); } else alert(data.message);
+});
+
+async function loadReviewsAdmin() {
+    const tbody = document.getElementById('reviewsTableBody');
+    if (!tbody) return;
+    const res = await fetch(`${API}?action=admin_reviews`);
+    const data = await res.json();
+    if (!data.success) return;
+
+    tbody.innerHTML = data.reviews.map(r => `
+        <tr>
+            <td>${r.id}</td>
+            <td>${r.full_name}</td>
+            <td>${r.rating} ★</td>
+            <td>${r.comment}</td>
+            <td>${r.is_approved == 1 ? '<span class="badge bg-success">Опубликован</span>' : '<span class="badge bg-secondary">Скрыт</span>'}</td>
+            <td>
+                <button class="btn btn-sm ${r.is_approved == 1 ? 'btn-outline-danger' : 'btn-outline-success'}" onclick="toggleReview(${r.id}, ${r.is_approved})">
+                    ${r.is_approved == 1 ? 'Скрыть' : 'Одобрить'}
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+async function toggleReview(id, currentStatus) {
+    const fd = new FormData();
+    fd.append('id', id);
+    fd.append('status', currentStatus == 1 ? 0 : 1);
+    const res = await fetch(`${API}?action=toggle_review`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.success) loadReviewsAdmin();
+}
+
+document.querySelectorAll('[data-bs-toggle="tab"]').forEach(tab => {
+    tab.addEventListener('shown.bs.tab', (e) => {
+        const target = e.target.getAttribute('data-bs-target');
+        if (target === '#tab-halls') loadHallsAdmin();
+        if (target === '#tab-services') loadServicesAdmin();
+        if (target === '#tab-promo') loadPromoAdmin();
+        if (target === '#tab-reviews') loadReviewsAdmin();
+    });
+});
