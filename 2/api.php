@@ -71,27 +71,70 @@ try {
             if (!$me) json_response(['success' => false, 'message' => 'Требуется вход'], 401);
             if ($method !== 'POST') json_response(['success' => false, 'message' => 'POST only'], 405);
 
-            $hallId = (int)($input['hall_id'] ?? 0);
-            $date   = $input['date'] ?? '';
-            $time   = $input['time'] ?? '';
-            $pay    = $input['payment_method'] ?? '';
-            $opts   = $input['options'] ?? [];
-            $errors = [];
+            $hallId   = (int)($input['hall_id'] ?? 0);
+            $date     = $input['date'] ?? '';
+            $time     = $input['time'] ?? '';
+            $duration = (int)($input['duration'] ?? 1);
+            $pay      = $input['payment_method'] ?? '';
+            $opts     = $input['options'] ?? []; 
+            $promoCode = trim($input['promocode'] ?? '');
 
+            $errors = [];
             if ($hallId <= 0) $errors['hall_id'] = 'Выберите зал';
             if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $errors['date'] = 'Укажите дату';
             if (!preg_match('/^\d{2}:\d{2}$/', $time))       $errors['time'] = 'Укажите время';
+            if ($duration < 1 || $duration > 12)             $errors['duration'] = 'От 1 до 12 часов';
             if (!in_array($pay, ['onsite', 'sbp'], true))    $errors['payment_method'] = 'Способ оплаты';
 
-            $dt = $date . ' ' . $time . ':00';
-            if (strtotime($dt) === false || strtotime($dt) < time()) {
+            $startDt = $date . ' ' . $time . ':00';
+            $endDt   = date('Y-m-d H:i:s', strtotime($startDt . ' + ' . $duration . ' hours'));
+
+            if (strtotime($startDt) < time()) {
                 $errors['date'] = 'Нельзя выбрать прошедшую дату';
             }
             if ($errors) json_response(['success' => false, 'errors' => $errors], 422);
 
-            $st = db()->prepare('INSERT INTO bookings (user_id, hall_id, start_datetime, payment_method, options, status) VALUES (?,?,?,?,?,\'new\')');
-            $st->execute([$me['id'], $hallId, $dt, $pay, json_encode($opts, JSON_UNESCAPED_UNICODE)]);
-            json_response(['success' => true, 'message' => 'Заявка отправлена']);
+            $bookingModel = new Booking();
+
+            if (!$bookingModel->isAvailable($hallId, $startDt, $endDt)) {
+                json_response(['success' => false, 'message' => 'Это время уже занято. Выберите другое.'], 409);
+            }
+            $promoData = null;
+            if ($promoCode) {
+                $stmt = db()->prepare("SELECT * FROM promocodes WHERE code = ? AND valid_until >= CURDATE() AND (usage_limit IS NULL OR times_used < usage_limit)");
+                $stmt->execute([$promoCode]);
+                $promoData = $stmt->fetch();
+                if (!$promoData) {
+                    json_response(['success' => false, 'message' => 'Промокод недействителен или истек'], 422);
+                }
+            }
+
+            $totalPrice = $bookingModel->calculatePrice($hallId, $startDt, $duration, $opts, $promoData);
+
+            $pdo = db();
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare('INSERT INTO bookings (user_id, hall_id, start_datetime, end_datetime, duration_hours, payment_method, options, total_price, promocode_id, status) VALUES (?,?,?,?,?,?,?,?,?,"new")');
+                $stmt->execute([$me['id'], $hallId, $startDt, $endDt, $duration, $pay, json_encode($opts, JSON_UNESCAPED_UNICODE), $totalPrice, $promoData['id'] ?? null]);
+                $bookingId = $pdo->lastInsertId();
+
+                $stmt = $pdo->prepare('INSERT INTO schedules (booking_id, hall_id, start_time, end_time) VALUES (?,?,?,?)');
+                $stmt->execute([$bookingId, $hallId, $startDt, $endDt]);
+
+                $stmt = $pdo->prepare('INSERT INTO payments (booking_id, amount, method, status) VALUES (?,?,?,"pending")');
+                $stmt->execute([$bookingId, $totalPrice, $pay]);
+
+                if ($promoData) {
+                    $pdo->prepare("UPDATE promocodes SET times_used = times_used + 1 WHERE id = ?")->execute([$promoData['id']]);
+                }
+
+                $pdo->commit();
+                json_response(['success' => true, 'message' => 'Заявка создана', 'total' => $totalPrice]);
+            } catch (Exception $e) {
+                $pdo->rollBack();
+                json_response(['success' => false, 'message' => 'Ошибка БД: ' . $e->getMessage()], 500);
+            }
+            break;
 
         case 'add_review':
             $me = current_user();
