@@ -3,7 +3,6 @@ let pieChart = null;
 let lineChart = null;
 let currentView = 'table';
 
-
 async function loadStats() {
     try {
         const res = await fetch(`${API}?action=admin_stats`);
@@ -18,12 +17,8 @@ async function loadStats() {
         document.getElementById('kpiNew').textContent = data.kpi.new;
         document.getElementById('kpiToday').textContent = data.kpi.today;
         document.getElementById('kpiPaid').textContent = data.kpi.paid_pct + '%';
-
-        if (typeof Chart === 'undefined') {
-            console.warn('Chart.js не загружен, графики не построятся');
-            return;
-        }
-
+        if (typeof Chart === 'undefined') return;
+        
         const pieCtx = document.getElementById('pieChart');
         if (pieCtx) {
             if (pieChart) pieChart.destroy();
@@ -40,7 +35,6 @@ async function loadStats() {
         const lineCtx = document.getElementById('lineChart');
         if (lineCtx) {
             if (lineChart) lineChart.destroy();
-
             const dayMap = { 'Monday':'Пн', 'Tuesday':'Вт', 'Wednesday':'Ср', 'Thursday':'Чт', 'Friday':'Пт', 'Saturday':'Сб', 'Sunday':'Вс', 'Среда':'Ср', 'Понедельник':'Пн' };
             const labels = data.byDay.map(r => dayMap[r.d] || r.d);
             const values = data.byDay.map(r => +r.cnt);
@@ -94,7 +88,12 @@ async function loadBookings() {
         }
 
         if (currentView === 'table') {
-            let html = '<div class="table-responsive"><table class="table table-bordered"><thead><tr><th>#</th><th>ФИО</th><th>Телефон</th><th>Зал</th><th>Дата</th><th>Статус</th></tr></thead><tbody>';
+            let html = `<div class="table-responsive">
+                <table class="table table-bordered align-middle">
+                <thead><tr>
+                    <th>#</th><th>ФИО</th><th>Телефон</th><th>Зал</th><th>Дата</th><th>Статус</th><th>Действие</th>
+                </tr></thead><tbody>`;
+            
             data.bookings.forEach(b => {
                 html += `<tr>
                     <td>${b.id}</td>
@@ -103,29 +102,69 @@ async function loadBookings() {
                     <td>${b.hall_name}</td>
                     <td>${new Date(b.start_datetime).toLocaleString('ru-RU')}</td>
                     <td>${b.status}</td>
+                    <td>
+                        <select class="form-select form-select-sm status-select" data-id="${b.id}">
+                            <option value="new" ${b.status === 'new' ? 'selected' : ''}>Новая</option>
+                            <option value="scheduled" ${b.status === 'scheduled' ? 'selected' : ''}>Съёмка назначена</option>
+                            <option value="completed" ${b.status === 'completed' ? 'selected' : ''}>Завершено</option>
+                            <option value="cancelled" ${b.status === 'cancelled' ? 'selected' : ''}>Отменено</option>
+                        </select>
+                    </td>
                 </tr>`;
             });
             html += '</tbody></table></div>';
             container.innerHTML = html;
         } else {
-
             let html = '<div class="row g-3">';
             data.bookings.forEach(b => {
-                html += `<div class="col-12 col-md-6"><div class="card p-3"><b>${b.full_name}</b><br>${b.hall_name}<br>${new Date(b.start_datetime).toLocaleString('ru-RU')}</div></div>`;
+                html += `<div class="col-12 col-md-6"><div class="card p-3">
+                    <b>${b.full_name}</b> (${b.phone})<br>
+                    ${b.hall_name}<br>
+                    ${new Date(b.start_datetime).toLocaleString('ru-RU')}
+                    <hr>
+                    <select class="form-select form-select-sm status-select" data-id="${b.id}">
+                        <option value="new" ${b.status === 'new' ? 'selected' : ''}>Новая</option>
+                        <option value="scheduled" ${b.status === 'scheduled' ? 'selected' : ''}>Съёмка назначена</option>
+                        <option value="completed" ${b.status === 'completed' ? 'selected' : ''}>Завершено</option>
+                        <option value="cancelled" ${b.status === 'cancelled' ? 'selected' : ''}>Отменено</option>
+                    </select>
+                </div></div>`;
             });
             html += '</div>';
             container.innerHTML = html;
         }
+
+        container.querySelectorAll('.status-select').forEach(sel => {
+            sel.addEventListener('change', async function() {
+                const id = this.dataset.id;
+                const status = this.value;
+                
+                const fd = new FormData();
+                fd.append('id', id);
+                fd.append('status', status);
+
+                try {
+                    const r = await fetch(`${API}?action=update_status`, { method: 'POST', body: fd });
+                    const d = await r.json();
+                    if (d.success) {
+                        // Можно добавить визуальное подтверждение, например, зеленую рамку
+                        this.style.borderColor = 'green';
+                        setTimeout(() => this.style.borderColor = '', 1000);
+                    } else {
+                        alert('Ошибка: ' + d.message);
+                    }
+                } catch (e) {
+                    alert('Ошибка сети');
+                }
+            });
+        });
     } catch (e) {
         console.error('Ошибка в loadBookings:', e);
         container.innerHTML = '<div class="alert alert-danger">Ошибка соединения с сервером</div>';
     }
 }
 
-
 document.addEventListener('DOMContentLoaded', () => {
-    console.log('DOM загружен, запускаем скрипты');
-    
     loadStats();
     loadBookings();
 

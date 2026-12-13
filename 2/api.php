@@ -6,7 +6,6 @@ $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'];
 $input  = $method === 'POST' ? $_POST : $_GET;
 
-
 if ($method === 'POST' && empty($_POST)) {
     $raw  = file_get_contents('php://input');
     $json = json_decode($raw, true);
@@ -65,6 +64,31 @@ try {
                 'role'      => $u['role'],
             ];
             json_response(['success' => true, 'role' => $u['role']]);
+
+        case 'get_schedule':
+            $hallId = (int)($_GET['hall_id'] ?? 0);
+            $date   = $_GET['date'] ?? '';
+            
+            if (!$hallId || !$date) {
+                json_response(['success' => false, 'message' => 'Не переданы параметры'], 400);
+            }
+
+            $stmt = db()->prepare("SELECT start_time, end_time FROM schedules WHERE hall_id = ? AND DATE(start_time) = ?");
+            $stmt->execute([$hallId, $date]);
+            $slots = $stmt->fetchAll();
+
+            $bookedHours = [];
+            foreach ($slots as $slot) {
+                $start = (int)date('H', strtotime($slot['start_time']));
+                $end = (int)date('H', strtotime($slot['end_time']));
+                if (date('i', strtotime($slot['end_time'])) == '00' && $end > $start) {
+                    $end--; 
+                }
+                for ($h = $start; $h <= $end; $h++) {
+                    $bookedHours[] = $h;
+                }
+            }
+            json_response(['success' => true, 'booked_hours' => array_values(array_unique($bookedHours))]);
 
         case 'create_booking':
             $me = current_user();
@@ -192,7 +216,7 @@ try {
                 $args[] = $s;
                 $args[] = $s;
             }
-            $sql = 'SELECT b.id, b.start_datetime, b.payment_method, b.options, b.status, b.created_at,
+            $sql = 'SELECT b.id, b.user_id, b.start_datetime, b.payment_method, b.options, b.status, b.created_at,
                            u.full_name, u.phone, h.name AS hall_name
                     FROM bookings b
                     JOIN users u ON u.id = b.user_id
@@ -211,8 +235,23 @@ try {
             if (!in_array($status, ['new', 'scheduled', 'completed', 'cancelled'], true) || $bid <= 0) {
                 json_response(['success' => false, 'message' => 'Некорректные данные'], 422);
             }
+            
+            $stmt = db()->prepare("SELECT user_id, status FROM bookings WHERE id = ?");
+            $stmt->execute([$bid]);
+            $booking = $stmt->fetch();
+
+            if (!$booking) json_response(['success' => false, 'message' => 'Заявка не найдена'], 404);
+
             $st = db()->prepare('UPDATE bookings SET status = ? WHERE id = ?');
             $st->execute([$status, $bid]);
+
+            if ($booking['status'] !== $status && in_array($status, ['scheduled', 'cancelled'])) {
+                $notif = new Notification();
+                $statusText = $status === 'scheduled' ? 'Съёмка назначена' : 'Отменено';
+                $msg = "Статус вашей заявки №{$bid} изменен на «{$statusText}».";
+                $notif->create($booking['user_id'], $msg);
+            }
+
             json_response(['success' => true]);
 
         default:
